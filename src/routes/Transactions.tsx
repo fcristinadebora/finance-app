@@ -4,9 +4,9 @@ import {
   listTransactions, createTransaction, updateTransaction, deleteTransaction,
   createTransfer, updateTransfer,
   listAccounts, listCategories, listAccountBalances,
-  createPeriod,
+  createPeriod, listPeriods, getPeriodBounds,
 } from '../data'
-import type { Transaction, Account, Category } from '../data'
+import type { Transaction, Account, Category, Period } from '../data'
 import { listShares } from '../data/shares'
 import type { Share } from '../data/shares'
 import SearchableSelect from '../components/SearchableSelect'
@@ -30,6 +30,8 @@ export default function Transactions() {
   const [categories, setCategories] = useState<Category[]>([])
   const [shares, setShares] = useState<Share[]>([])
   const [balances, setBalances] = useState<Record<string, number>>({})
+  const [periods, setPeriods] = useState<Period[]>([])
+  const [selectedPeriodIdx, setSelectedPeriodIdx] = useState(0)
   const [loading, setLoading] = useState(true)
 
   // filters
@@ -41,6 +43,7 @@ export default function Transactions() {
   const [filterAccountType, setFilterAccountType] = useState('')
   const [showTransfers, setShowTransfers] = useState(true)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [search, setSearch] = useState('')
 
   // dialog state — shared
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -73,6 +76,10 @@ export default function Transactions() {
     setPeriodPending(true)
     try {
       await createPeriod(periodDate, periodLabel || undefined)
+      const pers = await listPeriods()
+      setPeriods(pers)
+      setSelectedPeriodIdx(0)
+      await fetchTxs(pers, 0)
       setPeriodDialogOpen(false)
       setPeriodLabel('')
       setPeriodDate(today())
@@ -83,24 +90,51 @@ export default function Transactions() {
     }
   }
 
+  const fetchTxs = async (pers: Period[], idx: number) => {
+    const bounds = getPeriodBounds(pers, idx)
+    const txs = await listTransactions({ from: bounds.start, to: bounds.end, limit: 9999 })
+    setTransactions(txs)
+  }
+
   const load = async () => {
     try {
-      const [txs, accs, cats, bals, shs] = await Promise.all([
-        listTransactions(),
+      const [accs, cats, bals, shs, pers] = await Promise.all([
         listAccounts(),
         listCategories(),
         listAccountBalances(),
         listShares(),
+        listPeriods(),
       ])
-      setTransactions(txs)
       setAccounts(accs)
       setCategories(cats)
       setBalances(bals)
       setShares(shs)
+      setPeriods(pers)
+      setSelectedPeriodIdx(0)
+      await fetchTxs(pers, 0)
     } catch (err: any) {
       alert(err.message)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const reloadCurrent = async () => {
+    try {
+      const [bals] = await Promise.all([listAccountBalances()])
+      setBalances(bals)
+      await fetchTxs(periods, selectedPeriodIdx)
+    } catch (err: any) {
+      alert(err.message)
+    }
+  }
+
+  const handleSelectPeriod = async (idx: number) => {
+    setSelectedPeriodIdx(idx)
+    try {
+      await fetchTxs(periods, idx)
+    } catch (err: any) {
+      alert(err.message)
     }
   }
 
@@ -122,6 +156,7 @@ export default function Transactions() {
     [fromDate, toDate, filterAccount, filterCategory, filterDirection, filterAccountType].filter(Boolean).length +
     (!showTransfers ? 1 : 0)
 
+  const searchLower = search.trim().toLowerCase()
   const visible = transactions.filter(t => {
     if (!showTransfers && t.kind === 'transfer') return false
     if (fromDate && t.occurred_on < fromDate) return false
@@ -131,6 +166,12 @@ export default function Transactions() {
     if (filterCategory && t.category_id !== filterCategory) return false
     if (filterDirection === 'income' && t.amount < 0) return false
     if (filterDirection === 'expense' && t.amount >= 0) return false
+    if (searchLower) {
+      const amountMatch = t.amount.toString().toLowerCase().includes(searchLower)
+      const descMatch = t.description.toLowerCase().includes(searchLower)
+      const catMatch = categoryById[t.category_id ?? '']?.name.toLowerCase().includes(searchLower) ?? false
+      if (!descMatch && !catMatch && !amountMatch) return false
+    }
     return true
   })
 
@@ -244,8 +285,7 @@ export default function Transactions() {
       localStorage.setItem('tx_last_date', date)
       if (txType !== 'transfer') localStorage.setItem('tx_last_account', accountId)
       setDialogOpen(false)
-      setLoading(true)
-      await load()
+      await reloadCurrent()
     } catch (err: any) {
       alert(err.message)
     } finally {
@@ -261,11 +301,15 @@ export default function Transactions() {
     if (!window.confirm(msg)) return
     try {
       await deleteTransaction(t.id)
-      await load()
+      await reloadCurrent()
     } catch (err: any) {
       alert(err.message)
     }
   }
+
+  const periodBounds = getPeriodBounds(periods, selectedPeriodIdx)
+  const hasPrev = selectedPeriodIdx < periods.length - 1
+  const hasNext = selectedPeriodIdx > 0
 
   const noAccounts = accounts.length === 0
   const isEditing = editingId !== null
@@ -318,6 +362,59 @@ export default function Transactions() {
           })}
         </div>
       )}
+
+      {/* search box */}
+      <div className="relative">
+        <svg xmlns="http://www.w3.org/2000/svg" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
+        </svg>
+        <input
+          type="text"
+          placeholder="Search by description or category…"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          className="w-full border rounded pl-9 pr-4 py-2.5 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
+        />
+        {search && (
+          <button
+            onClick={() => setSearch('')}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+            aria-label="Clear search"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        )}
+      </div>
+
+      {/* period navigation */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <button
+          onClick={() => handleSelectPeriod(selectedPeriodIdx + 1)}
+          disabled={!hasPrev}
+          className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 active:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed"
+          aria-label="Previous period"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+        </button>
+        <span className="text-sm font-medium text-slate-700">{periodBounds.label}</span>
+        <button
+          onClick={() => handleSelectPeriod(selectedPeriodIdx - 1)}
+          disabled={!hasNext}
+          className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 active:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed"
+          aria-label="Next period"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+        {!periodBounds.isCurrent && (
+          <span className="text-xs bg-slate-100 text-slate-500 px-2.5 py-1 rounded-full">Closed period</span>
+        )}
+      </div>
 
       {/* filter row — mobile: collapsible panel */}
       <div className="md:hidden">
@@ -499,7 +596,7 @@ export default function Transactions() {
         <p className="text-center text-slate-400 py-16">Loading…</p>
       ) : visible.length === 0 ? (
         <p className="text-center text-slate-400 py-16">
-          {hasFilters ? 'No transactions match your filters.' : 'No transactions yet. Add one above.'}
+          {hasFilters || search ? 'No transactions match your filters.' : `No transactions in ${periodBounds.label}.`}
         </p>
       ) : (
         <>

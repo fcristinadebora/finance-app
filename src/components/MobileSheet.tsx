@@ -37,7 +37,7 @@ export default function MobileSheet({ open, onClose, title, children }: Props) {
           className={
             isMobile
               ? 'w-full rounded-t-2xl bg-white shadow-xl max-h-[90vh] overflow-y-auto transition-transform duration-300 ease-out data-[closed]:translate-y-full'
-              : 'w-full max-w-lg rounded-2xl bg-white shadow-xl transition duration-200 ease-out data-[closed]:opacity-0 data-[closed]:scale-95'
+              : 'w-full max-w-lg rounded-2xl bg-white shadow-xl max-h-[90vh] flex flex-col transition duration-200 ease-out data-[closed]:opacity-0 data-[closed]:scale-95'
           }
         >
           {/* Drag handle — mobile only */}
@@ -48,7 +48,7 @@ export default function MobileSheet({ open, onClose, title, children }: Props) {
           )}
 
           {/* Sticky header */}
-          <div className="sticky top-0 z-10 bg-white flex items-center justify-between px-6 py-4 border-b">
+          <div className="shrink-0 sticky top-0 z-10 bg-white flex items-center justify-between px-6 py-4 border-b">
             <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
             <button
               onClick={onClose}
@@ -62,7 +62,7 @@ export default function MobileSheet({ open, onClose, title, children }: Props) {
           </div>
 
           {/* Scrollable content with safe-area bottom padding */}
-          <div className="px-6 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+          <div className="overflow-y-auto px-6 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
             {children}
           </div>
         </DialogPanel>
