@@ -287,7 +287,7 @@ function CategoryHistoryChart({
   const defaultOlder = Math.min(11, periods.length - 1)
   const [olderIdx, setOlderIdx] = useState(defaultOlder)
   const [newerIdx, setNewerIdx] = useState(0)
-  const [hiddenCategories, setHiddenCategories] = useState<Set<string>>(new Set())
+  const [selectedCategories, setSelectedCategories] = useState<Set<string>>(new Set())
 
   useEffect(() => { setOlderIdx(Math.min(11, periods.length - 1)) }, [periods.length])
 
@@ -331,7 +331,7 @@ function CategoryHistoryChart({
       return getPeriodBounds(periods, idx).label
     })
 
-    const visible = activeCategories.filter(c => !hiddenCategories.has(c.id))
+    const visible = activeCategories.filter(c => selectedCategories.has(c.id))
 
     const datasets = visible.map((cat, i) => {
       const color = CHART_COLORS[i % CHART_COLORS.length]
@@ -355,7 +355,18 @@ function CategoryHistoryChart({
     })
 
     return { labels, datasets }
-  }, [periods, activeCategories, txsByPeriod, hiddenCategories, from, to])
+  }, [periods, activeCategories, txsByPeriod, selectedCategories, from, to])
+
+  const yMax = useMemo(() => {
+    if (!chartData) return undefined
+    let max = 0
+    for (const ds of chartData.datasets) {
+      for (const v of ds.data) {
+        if (v != null && typeof v === 'number' && v > max) max = v
+      }
+    }
+    return max > 0 ? max * 1.1 : undefined
+  }, [chartData])
 
   const options = useMemo(() => ({
     maintainAspectRatio: false,
@@ -363,11 +374,11 @@ function CategoryHistoryChart({
       legend: { display: false },
       tooltip: { callbacks: { label: (ctx: any) => `${ctx.dataset.label}: ${fmt(ctx.parsed.y)}` } },
     },
-    scales: { y: { beginAtZero: true, ticks: { callback: (v: any) => fmt(Number(v)) } } },
-  }), [currency])
+    scales: { y: { beginAtZero: true, max: yMax, ticks: { callback: (v: any) => fmt(Number(v)) } } },
+  }), [currency, yMax])
 
   const toggle = (id: string) =>
-    setHiddenCategories(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
+    setSelectedCategories(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   const hasData = chartData && chartData.datasets.some(d => d.data.some((v: any) => v != null))
 
@@ -387,15 +398,15 @@ function CategoryHistoryChart({
       {/* toggles */}
       <div className="flex flex-wrap gap-1.5 mb-4">
         {activeCategories.map((cat, i) => {
-          const hidden = hiddenCategories.has(cat.id)
+          const selected = selectedCategories.has(cat.id)
           const color = CHART_COLORS[i % CHART_COLORS.length]
           return (
             <button
               key={cat.id}
               onClick={() => toggle(cat.id)}
-              style={!hidden ? { backgroundColor: color + '20', borderColor: color, color } : undefined}
+              style={selected ? { backgroundColor: color + '20', borderColor: color, color } : undefined}
               className={`text-[11px] px-2.5 py-1 rounded-full border font-medium transition-colors ${
-                hidden ? 'text-slate-400 border-slate-200' : ''
+                selected ? '' : 'text-slate-400 border-slate-200'
               }`}
             >
               {cat.name}
@@ -669,22 +680,42 @@ export default function Dashboard() {
 
   const netThisPeriod = incomeThisPeriod - expenseThisPeriod
 
-  // ── monthly bar chart ──────────────────────────────────────────────────────
-  const monthlyTotals: MonthlyTotal[] = []
-  for (let i = 5; i >= 0; i--) {
-    const { start, end, label } = getMonthBounds(i)
-    let income = 0, expense = 0
-    for (const t of transactions) {
-      if (t.occurred_on < start || t.occurred_on > end) continue
-      if (t.kind === 'transfer') continue
-      if (t.category_id && excludedCatIds.has(t.category_id)) continue
-      const cat = t.category_id ? categoryById[t.category_id] : null
-      if (cat?.kind === 'income') income += t.amount
-      else if (!cat && t.amount > 0) income += t.amount
-      if (t.amount < 0) expense += Math.abs(t.amount)
-    }
-    monthlyTotals.push({ label, income, expense })
-  }
+  // ── period bar chart (last 6 periods, oldest first) ───────────────────────
+  const periodTotals: MonthlyTotal[] = periods.length > 0
+    ? periods.slice(0, Math.min(6, periods.length)).reverse().map(p => {
+        const idx = periods.indexOf(p)
+        const bounds = getPeriodBounds(periods, idx)
+        let income = 0, expense = 0
+        for (const t of transactions) {
+          if (t.occurred_on < bounds.start || t.occurred_on > bounds.end) continue
+          if (t.kind === 'transfer') continue
+          if (t.category_id && excludedCatIds.has(t.category_id)) continue
+          const cat = t.category_id ? categoryById[t.category_id] : null
+          if (cat?.kind === 'income') income += t.amount
+          else if (!cat && t.amount > 0) income += t.amount
+          if (t.amount < 0) expense += Math.abs(t.amount)
+        }
+        return { label: bounds.label, income, expense }
+      })
+    : (() => {
+        // fallback: calendar months when no periods exist
+        const result: MonthlyTotal[] = []
+        for (let i = 5; i >= 0; i--) {
+          const { start, end, label } = getMonthBounds(i)
+          let income = 0, expense = 0
+          for (const t of transactions) {
+            if (t.occurred_on < start || t.occurred_on > end) continue
+            if (t.kind === 'transfer') continue
+            if (t.category_id && excludedCatIds.has(t.category_id)) continue
+            const cat = t.category_id ? categoryById[t.category_id] : null
+            if (cat?.kind === 'income') income += t.amount
+            else if (!cat && t.amount > 0) income += t.amount
+            if (t.amount < 0) expense += Math.abs(t.amount)
+          }
+          result.push({ label, income, expense })
+        }
+        return result
+      })()
 
   const doughnutData = {
     labels: Object.keys(spendByCategory).map(id => categoryById[id]?.name ?? id),
@@ -703,10 +734,10 @@ export default function Dashboard() {
   }
 
   const barData = {
-    labels: monthlyTotals.map(m => m.label),
+    labels: periodTotals.map(m => m.label),
     datasets: [
-      { label: 'Income',  data: monthlyTotals.map(m => m.income),  backgroundColor: '#10b981' },
-      { label: 'Expense', data: monthlyTotals.map(m => m.expense), backgroundColor: '#ef4444' },
+      { label: 'Income',  data: periodTotals.map(m => m.income),  backgroundColor: '#10b981' },
+      { label: 'Expense', data: periodTotals.map(m => m.expense), backgroundColor: '#ef4444' },
     ],
   }
 
@@ -1048,7 +1079,7 @@ export default function Dashboard() {
           )}
         </div>
         <div className="border rounded-lg p-4">
-          <p className="text-sm font-medium mb-3">Income vs expense, last 6 months</p>
+          <p className="text-sm font-medium mb-3">Income vs expense, last 6 periods</p>
           <div className="h-64"><Bar data={barData} options={barOptions} /></div>
         </div>
       </div>
