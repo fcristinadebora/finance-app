@@ -716,12 +716,12 @@ export default function Dashboard() {
       incomeByDescription[t.description] = (incomeByDescription[t.description] ?? 0) + t.amount
     }
 
-    // Expenses: always sign-based, category type ignored
-    if (t.amount < 0) {
+    // Expenses: use category kind when available, otherwise fall back to sign
+    if (cat?.kind === 'expense') {
+      expenseThisPeriod += -t.amount
+      spendByCategory[cat.id] = (spendByCategory[cat.id] ?? 0) + -t.amount
+    } else if (!cat && t.amount < 0) {
       expenseThisPeriod += Math.abs(t.amount)
-      if (t.category_id) {
-        spendByCategory[t.category_id] = (spendByCategory[t.category_id] ?? 0) + Math.abs(t.amount)
-      }
     }
   }
 
@@ -768,7 +768,8 @@ export default function Dashboard() {
           const cat = t.category_id ? categoryById[t.category_id] : null
           if (cat?.kind === 'income') income += t.amount
           else if (!cat && t.amount > 0) income += t.amount
-          if (t.amount < 0) expense += Math.abs(t.amount)
+          if (cat?.kind === 'expense') expense += -t.amount
+          else if (!cat && t.amount < 0) expense += Math.abs(t.amount)
         }
         return { label: bounds.label, income, expense }
       })
@@ -786,7 +787,8 @@ export default function Dashboard() {
             const cat = t.category_id ? categoryById[t.category_id] : null
             if (cat?.kind === 'income') income += t.amount
             else if (!cat && t.amount > 0) income += t.amount
-            if (t.amount < 0) expense += Math.abs(t.amount)
+            if (cat?.kind === 'expense') expense += -t.amount
+            else if (!cat && t.amount < 0) expense += Math.abs(t.amount)
           }
           result.push({ label, income, expense })
         }
