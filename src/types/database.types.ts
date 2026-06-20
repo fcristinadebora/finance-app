@@ -166,6 +166,7 @@ export type Database = {
           created_at: string
           exclude_from_totals: boolean
           is_savings: boolean
+          is_fixed: boolean
           icon: string | null
           id: string
           kind: string
@@ -177,6 +178,7 @@ export type Database = {
           created_at?: string
           exclude_from_totals?: boolean | null
           is_savings?: boolean | null
+          is_fixed?: boolean | null
           icon?: string | null
           id?: string
           kind: string
@@ -188,6 +190,7 @@ export type Database = {
           created_at?: string
           exclude_from_totals?: boolean | null
           is_savings?: boolean | null
+          is_fixed?: boolean | null
           icon?: string | null
           id?: string
           kind?: string

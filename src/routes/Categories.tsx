@@ -15,6 +15,7 @@ export default function Categories() {
   const [kind, setKind] = useState<'income' | 'expense'>('expense')
   const [excludeFromTotals, setExcludeFromTotals] = useState(false)
   const [isSavings, setIsSavings] = useState(false)
+  const [isFixed, setIsFixed] = useState(false)
   const [pending, setPending] = useState(false)
   const [toggling, setToggling] = useState<Map<string, boolean>>(new Map())
 
@@ -31,6 +32,7 @@ export default function Categories() {
     setKind('expense')
     setExcludeFromTotals(false)
     setIsSavings(false)
+    setIsFixed(false)
     setDialogOpen(true)
   }
 
@@ -38,7 +40,7 @@ export default function Categories() {
     e.preventDefault()
     setPending(true)
     try {
-      await createCategory({ name, kind, exclude_from_totals: excludeFromTotals, is_savings: isSavings })
+      await createCategory({ name, kind, exclude_from_totals: excludeFromTotals, is_savings: isSavings, is_fixed: isFixed })
       setDialogOpen(false)
       await load()
     } catch (err: any) {
@@ -69,6 +71,18 @@ export default function Categories() {
       alert(err.message)
     } finally {
       setToggling(prev => { const next = new Map(prev); next.delete(cat.id + '_sav'); return next })
+    }
+  }
+
+  const handleToggleFixed = async (cat: Category) => {
+    setToggling(prev => new Map(prev).set(cat.id + '_fix', true))
+    try {
+      await updateCategory(cat.id, { is_fixed: !cat.is_fixed })
+      await load()
+    } catch (err: any) {
+      alert(err.message)
+    } finally {
+      setToggling(prev => { const next = new Map(prev); next.delete(cat.id + '_fix'); return next })
     }
   }
 
@@ -139,6 +153,7 @@ export default function Categories() {
               <th className="text-xs uppercase text-slate-500 pb-2 font-medium">Name</th>
               <th className="text-xs uppercase text-slate-500 pb-2 font-medium">Kind</th>
               <th className="text-xs uppercase text-slate-500 pb-2 font-medium">Reporting</th>
+              <th className="text-xs uppercase text-slate-500 pb-2 font-medium">Fixed</th>
               <th className="text-xs uppercase text-slate-500 pb-2 font-medium">Savings</th>
               <th className="text-xs uppercase text-slate-500 pb-2 font-medium"></th>
             </tr>
@@ -174,6 +189,28 @@ export default function Categories() {
                         }`}
                       >
                         {busy ? '...' : row.exclude_from_totals ? 'Excluído' : 'Included'}
+                      </button>
+                    )
+                  })()}
+                </td>
+
+                {/* is_fixed toggle */}
+                <td className="py-3">
+                  {(() => {
+                    const busy = toggling.get(row.id + '_fix') ?? false
+                    return (
+                      <button
+                        onClick={() => handleToggleFixed(row)}
+                        disabled={busy}
+                        className={`text-xs font-medium px-2.5 py-1 rounded-full cursor-pointer active:opacity-70 transition-colors min-w-[72px] text-center ${
+                          busy
+                            ? 'bg-slate-100 text-slate-400 border border-slate-200'
+                            : row.is_fixed
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : 'bg-slate-50 text-slate-400 border border-slate-200'
+                        }`}
+                      >
+                        {busy ? '...' : row.is_fixed ? 'Fixed' : 'Variable'}
                       </button>
                     )
                   })()}
@@ -274,6 +311,20 @@ export default function Categories() {
               <span className="text-sm font-medium">Savings</span>
               <p className="text-xs text-slate-500 mt-0.5">
                 Transactions in this category count towards the savings column in period history.
+              </p>
+            </div>
+          </label>
+          <label className="flex items-center gap-3 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={isFixed}
+              onChange={e => setIsFixed(e.target.checked)}
+              className="w-4 h-4 rounded"
+            />
+            <div>
+              <span className="text-sm font-medium">Fixed expense</span>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Recurring, predictable cost (e.g. Aluguel, Internet). Variable expenses are discretionary (e.g. Lazer).
               </p>
             </div>
           </label>

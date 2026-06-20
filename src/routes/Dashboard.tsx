@@ -91,6 +91,7 @@ function AccountBalanceHistoryChart({
   const [newerIdx, setNewerIdx] = useState(0)
   const [hiddenAccounts, setHiddenAccounts] = useState<Set<string>>(new Set())
   const [showTotal, setShowTotal] = useState(true)
+  const [groupBy, setGroupBy] = useState<'week' | 'month'>('week')
 
   useEffect(() => { setOlderIdx(Math.min(11, periods.length - 1)) }, [periods.length])
 
@@ -122,40 +123,65 @@ function AccountBalanceHistoryChart({
     // All periods oldest-first so we can find the active one for any date
     const orderedPeriods = [...periods].reverse()
 
-    // Get the Monday of the week containing a date string
-    const getMonday = (dateStr: string): Date => {
-      const d = new Date(dateStr + 'T00:00:00')
-      const day = d.getDay()
-      d.setDate(d.getDate() + (day === 0 ? -6 : 1 - day))
-      return d
-    }
-
-    // Build one bucket per week in the range
-    type WeekBucket = { label: string; period: Period }
-    const buckets: WeekBucket[] = []
+    type Bucket = { label: string; period: Period }
+    const buckets: Bucket[] = []
     const rangeEndDate = new Date(rangeEnd + 'T00:00:00')
-    let weekStart = getMonday(rangeStart)
 
-    while (weekStart <= rangeEndDate) {
-      const weekEndDate = new Date(weekStart)
-      weekEndDate.setDate(weekEndDate.getDate() + 6)
-      const weekEndStr = weekEndDate.toISOString().slice(0, 10)
-      const weekStartStr = weekStart.toISOString().slice(0, 10)
-
-      // Active period = most recent one whose started_on ≤ end of this week
-      let activePeriod: Period | null = null
-      for (const p of orderedPeriods) {
-        if (p.started_on <= weekEndStr) activePeriod = p
+    if (groupBy === 'week') {
+      // Get the Monday of the week containing a date string
+      const getMonday = (dateStr: string): Date => {
+        const d = new Date(dateStr + 'T00:00:00')
+        const day = d.getDay()
+        d.setDate(d.getDate() + (day === 0 ? -6 : 1 - day))
+        return d
       }
 
-      const weekOverlapsRange = weekEndStr >= rangeStart && weekStartStr <= rangeEnd
-      if (weekOverlapsRange && activePeriod) {
-        const label = weekStart.toLocaleDateString('default', { month: 'short', day: 'numeric' })
-        buckets.push({ label, period: activePeriod })
-      }
+      let weekStart = getMonday(rangeStart)
+      while (weekStart <= rangeEndDate) {
+        const weekEndDate = new Date(weekStart)
+        weekEndDate.setDate(weekEndDate.getDate() + 6)
+        const weekEndStr = weekEndDate.toISOString().slice(0, 10)
+        const weekStartStr = weekStart.toISOString().slice(0, 10)
 
-      weekStart = new Date(weekStart)
-      weekStart.setDate(weekStart.getDate() + 7)
+        let activePeriod: Period | null = null
+        for (const p of orderedPeriods) {
+          if (p.started_on <= weekEndStr) activePeriod = p
+        }
+
+        const overlaps = weekEndStr >= rangeStart && weekStartStr <= rangeEnd
+        if (overlaps && activePeriod) {
+          const label = weekStart.toLocaleDateString('default', { month: 'short', day: 'numeric' })
+          buckets.push({ label, period: activePeriod })
+        }
+
+        weekStart = new Date(weekStart)
+        weekStart.setDate(weekStart.getDate() + 7)
+      }
+    } else {
+      // Monthly buckets: one per calendar month in the range
+      const rangeStartDate = new Date(rangeStart + 'T00:00:00')
+      let monthStart = new Date(rangeStartDate.getFullYear(), rangeStartDate.getMonth(), 1)
+      const multiYear = rangeEndDate.getFullYear() !== rangeStartDate.getFullYear()
+
+      while (monthStart <= rangeEndDate) {
+        const monthEnd = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0)
+        const monthEndStr = monthEnd.toISOString().slice(0, 10)
+
+        let activePeriod: Period | null = null
+        for (const p of orderedPeriods) {
+          if (p.started_on <= monthEndStr) activePeriod = p
+        }
+
+        if (activePeriod) {
+          const label = monthStart.toLocaleDateString('default', {
+            month: 'short',
+            ...(multiYear ? { year: '2-digit' } : {}),
+          })
+          buckets.push({ label, period: activePeriod })
+        }
+
+        monthStart = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 1)
+      }
     }
 
     const labels = buckets.map(b => b.label)
@@ -204,7 +230,7 @@ function AccountBalanceHistoryChart({
       })
 
     return { labels, datasets }
-  }, [periods, snapLookup, accounts, from, to, hiddenAccounts, showTotal, liveBalances])
+  }, [periods, snapLookup, accounts, from, to, hiddenAccounts, showTotal, liveBalances, groupBy])
 
   const options = useMemo(() => ({
     maintainAspectRatio: false,
@@ -223,7 +249,22 @@ function AccountBalanceHistoryChart({
   return (
     <div className="border rounded-lg p-4">
       <div className="flex items-start justify-between flex-wrap gap-3 mb-3">
-        <p className="text-sm font-medium">Balance history by account</p>
+        <div className="flex items-center gap-2 flex-wrap">
+          <p className="text-sm font-medium">Balance history by account</p>
+          <div className="flex rounded-md border border-slate-200 overflow-hidden text-[11px] font-medium">
+            {(['week', 'month'] as const).map(g => (
+              <button
+                key={g}
+                onClick={() => setGroupBy(g)}
+                className={`px-2.5 py-1 transition-colors ${
+                  groupBy === g ? 'bg-slate-800 text-white' : 'text-slate-400 hover:bg-slate-50'
+                }`}
+              >
+                {g === 'week' ? 'Weekly' : 'Monthly'}
+              </button>
+            ))}
+          </div>
+        </div>
         {periods.length > 0 && (
           <PeriodRangeSelector
             periods={periods}
@@ -410,6 +451,9 @@ function CategoryHistoryChart({
               }`}
             >
               {cat.name}
+              {cat.is_fixed && (
+                <span className="ml-1 opacity-60 font-normal">(f)</span>
+              )}
             </button>
           )
         })}
@@ -595,6 +639,7 @@ export default function Dashboard() {
 
   const [selectedPeriodIdx, setSelectedPeriodIdx] = useState(0)
   const [showIncomeBreakdown, setShowIncomeBreakdown] = useState(false)
+  const [categoryTypeFilter, setCategoryTypeFilter] = useState<'all' | 'fixed' | 'variable'>('all')
 
   useEffect(() => {
     Promise.all([
@@ -622,6 +667,16 @@ export default function Dashboard() {
 
   const categoryById = Object.fromEntries(categories.map(c => [c.id, c]))
   const excludedCatIds = new Set(categories.filter(c => c.exclude_from_totals).map(c => c.id))
+
+  // Returns true if a transaction's category matches the current chart filter.
+  // Uncategorised transactions are treated as "variable".
+  const matchesCatFilter = (catId: string | null): boolean => {
+    if (categoryTypeFilter === 'all') return true
+    if (!catId) return categoryTypeFilter === 'variable'
+    const cat = categoryById[catId]
+    if (!cat) return categoryTypeFilter === 'variable'
+    return categoryTypeFilter === 'fixed' ? cat.is_fixed : !cat.is_fixed
+  }
 
   // ── period bounds ──────────────────────────────────────────────────────────
   const currentBounds = getPeriodBounds(periods, selectedPeriodIdx)
@@ -669,11 +724,17 @@ export default function Dashboard() {
     }
   }
 
+  // Spending filtered by fixed/variable for charts
+  const filteredSpendByCategory = categoryTypeFilter === 'all'
+    ? spendByCategory
+    : Object.fromEntries(Object.entries(spendByCategory).filter(([id]) => matchesCatFilter(id)))
+
   // Merge into a flat list sorted by amount desc
-  const incomeBreakdown: { label: string; amount: number }[] = [
+  const incomeBreakdown: { label: string; amount: number; isFixed?: boolean }[] = [
     ...Object.entries(incomeByCategory).map(([id, amount]) => ({
       label: categoryById[id]?.name ?? 'Uncategorised',
       amount,
+      isFixed: categoryById[id]?.is_fixed ?? false,
     })),
     ...Object.entries(incomeByDescription).map(([label, amount]) => ({ label, amount })),
   ].sort((a, b) => b.amount - a.amount)
@@ -690,6 +751,7 @@ export default function Dashboard() {
           if (t.occurred_on < bounds.start || t.occurred_on > bounds.end) continue
           if (t.kind === 'transfer') continue
           if (t.category_id && excludedCatIds.has(t.category_id)) continue
+          if (!matchesCatFilter(t.category_id)) continue
           const cat = t.category_id ? categoryById[t.category_id] : null
           if (cat?.kind === 'income') income += t.amount
           else if (!cat && t.amount > 0) income += t.amount
@@ -707,6 +769,7 @@ export default function Dashboard() {
             if (t.occurred_on < start || t.occurred_on > end) continue
             if (t.kind === 'transfer') continue
             if (t.category_id && excludedCatIds.has(t.category_id)) continue
+            if (!matchesCatFilter(t.category_id)) continue
             const cat = t.category_id ? categoryById[t.category_id] : null
             if (cat?.kind === 'income') income += t.amount
             else if (!cat && t.amount > 0) income += t.amount
@@ -718,10 +781,10 @@ export default function Dashboard() {
       })()
 
   const doughnutData = {
-    labels: Object.keys(spendByCategory).map(id => categoryById[id]?.name ?? id),
+    labels: Object.keys(filteredSpendByCategory).map(id => categoryById[id]?.name ?? id),
     datasets: [{
-      data: Object.values(spendByCategory),
-      backgroundColor: Object.keys(spendByCategory).map((_, i) => CHART_COLORS[i % CHART_COLORS.length]),
+      data: Object.values(filteredSpendByCategory),
+      backgroundColor: Object.keys(filteredSpendByCategory).map((_, i) => CHART_COLORS[i % CHART_COLORS.length]),
       borderWidth: 1,
     }],
   }
@@ -891,9 +954,12 @@ export default function Dashboard() {
               {showIncomeBreakdown && incomeBreakdown.length > 0 && (
                 <div className="absolute left-0 top-full mt-1.5 z-20 w-56 bg-white border rounded-lg shadow-lg py-2 px-3 space-y-1.5">
                   <p className="text-[10px] uppercase text-slate-400 font-medium pb-1">Sources</p>
-                  {incomeBreakdown.map(({ label, amount }) => (
+                  {incomeBreakdown.map(({ label, amount, isFixed }) => (
                     <div key={label} className="flex items-center justify-between gap-3">
-                      <span className="text-xs text-slate-600 truncate">{label}</span>
+                      <span className="text-xs text-slate-600 truncate">
+                        {label}
+                        {isFixed && <span className="ml-1 text-slate-400 font-normal">(f)</span>}
+                      </span>
                       <span className="text-xs tabular-nums font-medium text-emerald-600 shrink-0">{fmt(amount)}</span>
                     </div>
                   ))}
@@ -1066,11 +1132,34 @@ export default function Dashboard() {
         )
       })()}
 
+      {/* ── Category type filter (shared across all spending/category charts) ── */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-xs text-slate-500 font-medium">Categories:</span>
+        {(['all', 'fixed', 'variable'] as const).map(f => (
+          <button
+            key={f}
+            onClick={() => setCategoryTypeFilter(f)}
+            className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-colors ${
+              categoryTypeFilter === f
+                ? 'bg-slate-800 text-white border-slate-800'
+                : 'text-slate-400 border-slate-200 hover:bg-slate-50 active:bg-slate-100'
+            }`}
+          >
+            {f === 'all' ? 'All' : f.charAt(0).toUpperCase() + f.slice(1)}
+          </button>
+        ))}
+      </div>
+
       {/* ── Period chart row (doughnut + bar) ────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="border rounded-lg p-4">
-          <p className="text-sm font-medium mb-3">Spending by category · {periodLabel}</p>
-          {Object.keys(spendByCategory).length === 0 ? (
+          <div className="flex items-baseline justify-between mb-3">
+            <p className="text-sm font-medium">Spending by category · {periodLabel}</p>
+            {Object.keys(filteredSpendByCategory).length > 0 && (
+              <p className="text-sm font-semibold tabular-nums">{fmt(Object.values(filteredSpendByCategory).reduce((s, v) => s + v, 0))}</p>
+            )}
+          </div>
+          {Object.keys(filteredSpendByCategory).length === 0 ? (
             <div className="h-64 flex items-center justify-center">
               <p className="text-slate-400 text-sm">No spending for this period</p>
             </div>
@@ -1083,6 +1172,57 @@ export default function Dashboard() {
           <div className="h-64"><Bar data={barData} options={barOptions} /></div>
         </div>
       </div>
+
+      {/* ── Spending by category horizontal bar ──────────────────────────── */}
+      {(() => {
+        const sortedSpend = Object.entries(filteredSpendByCategory)
+          .map(([id, amount]) => ({ label: categoryById[id]?.name ?? id, amount }))
+          .sort((a, b) => b.amount - a.amount)
+
+        const hBarData = {
+          labels: sortedSpend.map(s => s.label),
+          datasets: [{
+            data: sortedSpend.map(s => s.amount),
+            backgroundColor: sortedSpend.map((_, i) => CHART_COLORS[i % CHART_COLORS.length]),
+            borderRadius: 4,
+          }],
+        }
+
+        const hBarOptions = {
+          indexAxis: 'y' as const,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: { callbacks: { label: (ctx: any) => fmt(Number(ctx.parsed.x)) } },
+          },
+          scales: {
+            x: { beginAtZero: true, ticks: { callback: (v: any) => fmt(Number(v)) } },
+            y: { ticks: { font: { size: 12 } } },
+          },
+        }
+
+        const chartHeight = Math.max(200, sortedSpend.length * 36)
+
+        return (
+          <div className="border rounded-lg p-4">
+            <div className="flex items-baseline justify-between mb-3">
+              <p className="text-sm font-medium">Spending by category · {periodLabel}</p>
+              {sortedSpend.length > 0 && (
+                <p className="text-sm font-semibold tabular-nums">{fmt(sortedSpend.reduce((s, r) => s + r.amount, 0))}</p>
+              )}
+            </div>
+            {sortedSpend.length === 0 ? (
+              <div className="h-48 flex items-center justify-center">
+                <p className="text-slate-400 text-sm">No spending for this period</p>
+              </div>
+            ) : (
+              <div style={{ height: chartHeight }}>
+                <Bar data={hBarData} options={hBarOptions} />
+              </div>
+            )}
+          </div>
+        )
+      })()}
 
       {/* ── Historical balance by account ────────────────────────────────── */}
       <AccountBalanceHistoryChart
@@ -1106,7 +1246,11 @@ export default function Dashboard() {
       <CategoryHistoryChart
         periods={periods}
         transactions={transactions}
-        categories={categories}
+        categories={
+          categoryTypeFilter === 'all'
+            ? categories
+            : categories.filter(c => categoryTypeFilter === 'fixed' ? c.is_fixed : !c.is_fixed)
+        }
         currency={currency}
       />
 
