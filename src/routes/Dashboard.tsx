@@ -640,6 +640,7 @@ export default function Dashboard() {
   const [selectedPeriodIdx, setSelectedPeriodIdx] = useState(0)
   const [showIncomeBreakdown, setShowIncomeBreakdown] = useState(false)
   const [categoryTypeFilter, setCategoryTypeFilter] = useState<'all' | 'fixed' | 'variable'>('all')
+  const [groupByParent, setGroupByParent] = useState(false)
 
   useEffect(() => {
     Promise.all([
@@ -729,6 +730,18 @@ export default function Dashboard() {
     ? spendByCategory
     : Object.fromEntries(Object.entries(spendByCategory).filter(([id]) => matchesCatFilter(id)))
 
+  // When grouped, roll subcategory spend up to the parent
+  const displaySpendByCategory = (() => {
+    if (!groupByParent) return filteredSpendByCategory
+    const result: Record<string, number> = {}
+    for (const [id, amount] of Object.entries(filteredSpendByCategory)) {
+      const cat = categoryById[id]
+      const targetId = cat?.parent_id ?? id
+      result[targetId] = (result[targetId] ?? 0) + amount
+    }
+    return result
+  })()
+
   // Merge into a flat list sorted by amount desc
   const incomeBreakdown: { label: string; amount: number; isFixed?: boolean }[] = [
     ...Object.entries(incomeByCategory).map(([id, amount]) => ({
@@ -781,10 +794,10 @@ export default function Dashboard() {
       })()
 
   const doughnutData = {
-    labels: Object.keys(filteredSpendByCategory).map(id => categoryById[id]?.name ?? id),
+    labels: Object.keys(displaySpendByCategory).map(id => categoryById[id]?.name ?? id),
     datasets: [{
-      data: Object.values(filteredSpendByCategory),
-      backgroundColor: Object.keys(filteredSpendByCategory).map((_, i) => CHART_COLORS[i % CHART_COLORS.length]),
+      data: Object.values(displaySpendByCategory),
+      backgroundColor: Object.keys(displaySpendByCategory).map((_, i) => CHART_COLORS[i % CHART_COLORS.length]),
       borderWidth: 1,
     }],
   }
@@ -1148,6 +1161,16 @@ export default function Dashboard() {
             {f === 'all' ? 'All' : f.charAt(0).toUpperCase() + f.slice(1)}
           </button>
         ))}
+        <button
+          onClick={() => setGroupByParent(g => !g)}
+          className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-colors ml-1 ${
+            groupByParent
+              ? 'bg-slate-800 text-white border-slate-800'
+              : 'text-slate-400 border-slate-200 hover:bg-slate-50 active:bg-slate-100'
+          }`}
+        >
+          Group by parent
+        </button>
       </div>
 
       {/* ── Period chart row (doughnut + bar) ────────────────────────────── */}
@@ -1155,11 +1178,11 @@ export default function Dashboard() {
         <div className="border rounded-lg p-4">
           <div className="flex items-baseline justify-between mb-3">
             <p className="text-sm font-medium">Spending by category · {periodLabel}</p>
-            {Object.keys(filteredSpendByCategory).length > 0 && (
-              <p className="text-sm font-semibold tabular-nums">{fmt(Object.values(filteredSpendByCategory).reduce((s, v) => s + v, 0))}</p>
+            {Object.keys(displaySpendByCategory).length > 0 && (
+              <p className="text-sm font-semibold tabular-nums">{fmt(Object.values(displaySpendByCategory).reduce((s, v) => s + v, 0))}</p>
             )}
           </div>
-          {Object.keys(filteredSpendByCategory).length === 0 ? (
+          {Object.keys(displaySpendByCategory).length === 0 ? (
             <div className="h-64 flex items-center justify-center">
               <p className="text-slate-400 text-sm">No spending for this period</p>
             </div>
@@ -1175,7 +1198,7 @@ export default function Dashboard() {
 
       {/* ── Spending by category horizontal bar ──────────────────────────── */}
       {(() => {
-        const sortedSpend = Object.entries(filteredSpendByCategory)
+        const sortedSpend = Object.entries(displaySpendByCategory)
           .map(([id, amount]) => ({ label: categoryById[id]?.name ?? id, amount }))
           .sort((a, b) => b.amount - a.amount)
 
