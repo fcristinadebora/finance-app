@@ -380,7 +380,7 @@ function CategoryHistoryChart({
         const txs = txsByPeriod[p.id] ?? []
         const total = txs
           .filter(t => t.category_id === cat.id)
-          .reduce((sum, t) => sum + Math.abs(t.amount), 0)
+          .reduce((sum, t) => sum - t.amount, 0)
         return total > 0 ? total : null
       })
       return {
