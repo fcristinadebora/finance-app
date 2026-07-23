@@ -373,15 +373,18 @@ function CategoryHistoryChart({
     })
 
     const visible = activeCategories.filter(c => selectedCategories.has(c.id))
-
+    
     const datasets = visible.map((cat, i) => {
       const color = CHART_COLORS[i % CHART_COLORS.length]
       const data = slice.map(p => {
         const txs = txsByPeriod[p.id] ?? []
         const total = txs
           .filter(t => t.category_id === cat.id)
-          .reduce((sum, t) => sum - t.amount, 0)
-        return total > 0 ? total : null
+          .reduce((sum, t) => {
+            console.log(sum, t.amount)
+            return sum - t.amount
+          }, 0)
+        return total < 0 ? -total : total
       })
       return {
         label: cat.name,
