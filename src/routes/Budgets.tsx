@@ -3,16 +3,17 @@ import { listBudgets, upsertBudget, deleteBudget, listCategories, listTransactio
 import type { Budget, Category } from '../data'
 import SearchableSelect from '../components/SearchableSelect'
 import MobileSheet from '../components/MobileSheet'
+import { toISODate } from '../lib/dates'
 
 function firstOfMonthISO() {
   const d = new Date()
   d.setDate(1)
-  return d.toISOString().slice(0, 10)
+  return toISODate(d)
 }
 
 function lastOfMonthISO() {
   const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth() + 1, 0).toISOString().slice(0, 10)
+  return toISODate(new Date(d.getFullYear(), d.getMonth() + 1, 0))
 }
 
 function formatCurrency(amount: number, currency: string) {

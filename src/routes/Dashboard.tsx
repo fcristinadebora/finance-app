@@ -10,21 +10,22 @@ import {
   listTransactions, listPeriods, getPeriodBounds, listPeriodAccountSnapshots,
 } from '../data'
 import type { Account, Category, Transaction, Period, PeriodAccountSnapshot } from '../data'
+import { toISODate } from '../lib/dates'
 
 Chart.register(ArcElement, CategoryScale, LinearScale, BarElement, LineElement, PointElement, Tooltip, Legend)
 
 // ─── utilities ────────────────────────────────────────────────────────────────
 
 function firstOfMonthISO(date = new Date()) {
-  const d = new Date(date); d.setDate(1); return d.toISOString().slice(0, 10)
+  const d = new Date(date); d.setDate(1); return toISODate(d)
 }
 function lastOfMonthISO(date = new Date()) {
   const d = new Date(date)
-  return new Date(d.getFullYear(), d.getMonth() + 1, 0).toISOString().slice(0, 10)
+  return toISODate(new Date(d.getFullYear(), d.getMonth() + 1, 0))
 }
 function monthsAgoStart(n: number) {
-  const d = new Date(); d.setMonth(d.getMonth() - n); d.setDate(1)
-  return d.toISOString().slice(0, 10)
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - n)
+  return toISODate(d)
 }
 function formatCurrency(amount: number, currency: string) {
   return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount)
@@ -34,7 +35,7 @@ const CHART_COLORS = ['#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#e
 
 interface MonthlyTotal { label: string; income: number; expense: number }
 function getMonthBounds(monthsAgo: number) {
-  const d = new Date(); d.setMonth(d.getMonth() - monthsAgo)
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - monthsAgo)
   return { start: firstOfMonthISO(d), end: lastOfMonthISO(d), label: format(d, 'MMM') }
 }
 
@@ -140,8 +141,8 @@ function AccountBalanceHistoryChart({
       while (weekStart <= rangeEndDate) {
         const weekEndDate = new Date(weekStart)
         weekEndDate.setDate(weekEndDate.getDate() + 6)
-        const weekEndStr = weekEndDate.toISOString().slice(0, 10)
-        const weekStartStr = weekStart.toISOString().slice(0, 10)
+        const weekEndStr = toISODate(weekEndDate)
+        const weekStartStr = toISODate(weekStart)
 
         let activePeriod: Period | null = null
         for (const p of orderedPeriods) {
@@ -165,7 +166,7 @@ function AccountBalanceHistoryChart({
 
       while (monthStart <= rangeEndDate) {
         const monthEnd = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0)
-        const monthEndStr = monthEnd.toISOString().slice(0, 10)
+        const monthEndStr = toISODate(monthEnd)
 
         let activePeriod: Period | null = null
         for (const p of orderedPeriods) {

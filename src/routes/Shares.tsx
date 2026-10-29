@@ -5,6 +5,7 @@ import type { Share } from '../data/shares'
 import { listSharePayments, createSharePayment, updateSharePayment, deleteSharePayment } from '../data/sharePayments'
 import type { SharePayment } from '../data/sharePayments'
 import MobileSheet from '../components/MobileSheet'
+import { todayISO } from '../lib/dates'
 
 function getShareUrl(token: string): string {
   return `${window.location.origin}${import.meta.env.BASE_URL}#/share/${token}`
@@ -106,7 +107,7 @@ export default function Shares() {
   const [pPending, setPPending] = useState(false)
   const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null)
 
-  const today = () => new Date().toISOString().slice(0, 10)
+  const today = todayISO
 
   const openPayments = async (e: React.MouseEvent, s: Share) => {
     e.stopPropagation()

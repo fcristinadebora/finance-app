@@ -11,10 +11,11 @@ import { listShares } from '../data/shares'
 import type { Share } from '../data/shares'
 import SearchableSelect from '../components/SearchableSelect'
 import MobileSheet from '../components/MobileSheet'
+import { todayISO } from '../lib/dates'
 
 type TxType = 'expense' | 'income' | 'transfer'
 
-const today = () => new Date().toISOString().slice(0, 10)
+const today = todayISO
 
 function formatAmount(amount: number, currency: string) {
   return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount)

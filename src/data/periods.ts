@@ -3,6 +3,7 @@ import type { Database } from '../types/database.types'
 import { listTransactions } from './transactions'
 import { listCategories } from './categories'
 import { listAccounts } from './accounts'
+import { toISODate, todayISO } from '../lib/dates'
 
 export type Period = Database['public']['Tables']['periods']['Row']
 export type PeriodInsert = Database['public']['Tables']['periods']['Insert']
@@ -97,13 +98,13 @@ export interface PeriodBounds {
  * If `periods` is empty, falls back to the current calendar month.
  */
 export function getPeriodBounds(periods: Period[], index: number): PeriodBounds {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISO()
 
   // No periods recorded yet → fall back to calendar month
   if (periods.length === 0) {
     const now = new Date()
-    const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10)
-    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10)
+    const start = toISODate(new Date(now.getFullYear(), now.getMonth(), 1))
+    const end = toISODate(new Date(now.getFullYear(), now.getMonth() + 1, 0))
     return { start, end, label: now.toLocaleString('default', { month: 'long', year: 'numeric' }), isCurrent: true }
   }
 
@@ -121,9 +122,9 @@ export function getPeriodBounds(periods: Period[], index: number): PeriodBounds 
     end = today
   } else {
     const nextPeriod = periods[index - 1]
-    const nextStart = new Date(nextPeriod.started_on)
+    const nextStart = new Date(nextPeriod.started_on + 'T00:00:00')
     nextStart.setDate(nextStart.getDate() - 1)
-    end = nextStart.toISOString().slice(0, 10)
+    end = toISODate(nextStart)
   }
 
   // Label: use the stored label, or derive one from the start date

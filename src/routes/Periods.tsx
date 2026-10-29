@@ -6,8 +6,9 @@ import {
 } from '../data'
 import type { Period, PeriodAccountSnapshot } from '../data'
 import MobileSheet from '../components/MobileSheet'
+import { todayISO } from '../lib/dates'
 
-const today = () => new Date().toISOString().slice(0, 10)
+const today = todayISO
 
 function fmtDate(iso: string) {
   return format(new Date(iso + 'T00:00:00'), 'MMM d, yyyy')
