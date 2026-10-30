@@ -427,6 +427,11 @@ function CategoryHistoryChart({
 
   const hasData = chartData && chartData.datasets.some(d => d.data.some((v: any) => v != null))
 
+  const selectedTotal = useMemo(() => {
+    if (!chartData) return 0
+    return chartData.datasets.reduce((sum, ds) => sum + ds.data.reduce((s, v) => s + (v ?? 0), 0), 0)
+  }, [chartData])
+
   return (
     <div className="border rounded-lg p-4">
       <div className="flex items-start justify-between flex-wrap gap-3 mb-3">
@@ -462,6 +467,15 @@ function CategoryHistoryChart({
           )
         })}
       </div>
+
+      {chartData && chartData.datasets.length > 0 && (
+        <div className="flex items-baseline justify-between gap-2 mb-3 text-sm">
+          <span className="text-slate-500">
+            Total for {chartData.datasets.length} selected {chartData.datasets.length === 1 ? 'category' : 'categories'}
+          </span>
+          <span className="font-semibold tabular-nums">{fmt(selectedTotal)}</span>
+        </div>
+      )}
 
       <div className="h-72">
         {hasData ? (
