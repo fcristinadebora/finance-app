@@ -12,18 +12,39 @@ interface ListTransactionsOpts {
   categoryId?: string
   kind?: 'income' | 'expense' | 'transfer'
   includeTransfers?: boolean
-  limit?: number
 }
 
+const PAGE_SIZE = 1000
+
+/**
+ * Read every row of a query, page by page. The API caps the rows per response
+ * (1000 by default) without an error, so a single request can drop rows.
+ *
+ * The query must have a unique ordering, or pages may overlap. Advancing by the
+ * rows actually received keeps this correct if the server's cap is below PAGE_SIZE.
+ */
+export async function fetchAllPages<T>(
+  getPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: Error | null }>,
+): Promise<T[]> {
+  const rows: T[] = []
+  for (;;) {
+    const { data, error } = await getPage(rows.length, rows.length + PAGE_SIZE - 1)
+    if (error) throw error
+    if (!data || data.length === 0) return rows
+    rows.push(...data)
+  }
+}
+
+/** All transactions matching the filters, newest first. */
 export async function listTransactions(opts: ListTransactionsOpts = {}): Promise<Transaction[]> {
-  const { from, to, accountId, categoryId, kind, includeTransfers = true, limit = 100 } = opts
+  const { from, to, accountId, categoryId, kind, includeTransfers = true } = opts
 
   let query = supabase
     .from('transactions')
     .select('*')
     .order('occurred_on', { ascending: false })
     .order('created_at', { ascending: false })
-    .limit(limit)
+    .order('id')
 
   if (from) query = query.gte('occurred_on', from)
   if (to) query = query.lte('occurred_on', to)
@@ -32,9 +53,7 @@ export async function listTransactions(opts: ListTransactionsOpts = {}): Promise
   if (kind) query = query.eq('kind', kind)
   else if (!includeTransfers) query = query.neq('kind', 'transfer')
 
-  const { data, error } = await query
-  if (error) throw error
-  return data
+  return fetchAllPages((start, end) => query.range(start, end))
 }
 
 export async function createTransaction(

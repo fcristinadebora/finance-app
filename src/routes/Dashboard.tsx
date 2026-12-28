@@ -33,7 +33,7 @@ function formatCurrency(amount: number, currency: string) {
 
 const CHART_COLORS = ['#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316', '#64748b', '#a855f7']
 
-interface MonthlyTotal { label: string; income: number; expense: number }
+interface MonthlyTotal { label: string; income: number | null; expense: number | null }
 function getMonthBounds(monthsAgo: number) {
   const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - monthsAgo)
   return { start: firstOfMonthISO(d), end: lastOfMonthISO(d), label: format(d, 'MMM') }
@@ -665,7 +665,7 @@ export default function Dashboard() {
       listAccounts(),
       listAccountBalances(),
       listCategories(),
-      listTransactions({ from: monthsAgoStart(15), includeTransfers: false, limit: 5000 }),
+      listTransactions({ from: monthsAgoStart(15), includeTransfers: false }),
       listPeriods(),
       listPeriodAccountSnapshots(),
     ])
@@ -770,13 +770,21 @@ export default function Dashboard() {
     ...Object.entries(incomeByDescription).map(([label, amount]) => ({ label, amount })),
   ].sort((a, b) => b.amount - a.amount)
 
-  const netThisPeriod = incomeThisPeriod - expenseThisPeriod
+  // Closed periods show the totals saved on the period; only the open one is live.
+  const closedPeriod = isCurrent ? null : periods[selectedPeriodIdx]
+  const shownIncome  = closedPeriod ? closedPeriod.incomes  : incomeThisPeriod
+  const shownExpense = closedPeriod ? closedPeriod.expenses : expenseThisPeriod
+  const shownNet = shownIncome != null && shownExpense != null ? shownIncome - shownExpense : null
 
   // ── period bar chart (last 6 periods, oldest first) ───────────────────────
   const periodTotals: MonthlyTotal[] = periods.length > 0
     ? periods.slice(0, Math.min(6, periods.length)).reverse().map(p => {
         const idx = periods.indexOf(p)
         const bounds = getPeriodBounds(periods, idx)
+        // Saved totals have no fixed/variable split, so a filtered chart needs the transactions
+        if (!bounds.isCurrent && categoryTypeFilter === 'all') {
+          return { label: bounds.label, income: p.incomes, expense: p.expenses }
+        }
         let income = 0, expense = 0
         for (const t of transactions) {
           if (t.occurred_on < bounds.start || t.occurred_on > bounds.end) continue
@@ -925,10 +933,8 @@ export default function Dashboard() {
               const periodId = periods[selectedPeriodIdx]?.id
               const snapForPeriod = periodSnapshots.filter(s => s.period_id === periodId)
               const snapById = Object.fromEntries(snapForPeriod.map(s => [s.account_id, s.balance]))
-              // for the current (open) period always use live balances, never stale snapshots
-              const hasSnap = !isCurrent && snapForPeriod.length > 0
-
-              const getBalance = (id: string) => hasSnap ? (snapById[id] ?? null) : (balances[id] ?? 0)
+              // open period: live balances; closed period: saved snapshots only
+              const getBalance = (id: string): number | null => isCurrent ? (balances[id] ?? 0) : (snapById[id] ?? null)
 
               const primary = checkingAccounts.find(a => a.name === 'ActivoBank') ?? checkingAccounts[0]
               const secondary = checkingAccounts.filter(a => a.id !== primary.id)
@@ -981,8 +987,8 @@ export default function Dashboard() {
               onMouseLeave={() => setShowIncomeBreakdown(false)}
             >
               <p className="text-xs uppercase text-slate-500">Income · {periodLabel}</p>
-              <p className="text-2xl font-semibold mt-1">{fmt(incomeThisPeriod)}</p>
-              <TendencyLine current={incomeThisPeriod} prev={prevPeriod?.incomes ?? null} />
+              <p className="text-2xl font-semibold mt-1">{shownIncome != null ? fmt(shownIncome) : <span className="text-slate-300">—</span>}</p>
+              <TendencyLine current={shownIncome} prev={prevPeriod?.incomes ?? null} />
 
               {showIncomeBreakdown && incomeBreakdown.length > 0 && (
                 <div className="absolute left-0 top-full mt-1.5 z-20 w-56 bg-white border rounded-lg shadow-lg py-2 px-3 space-y-1.5">
@@ -1003,21 +1009,21 @@ export default function Dashboard() {
             {/* expenses */}
             <div className="border rounded-lg p-4">
               <p className="text-xs uppercase text-slate-500">Expenses · {periodLabel}</p>
-              <p className="text-2xl font-semibold mt-1">{fmt(expenseThisPeriod)}</p>
-              <TendencyLine current={expenseThisPeriod} prev={prevPeriod?.expenses ?? null} invert />
+              <p className="text-2xl font-semibold mt-1">{shownExpense != null ? fmt(shownExpense) : <span className="text-slate-300">—</span>}</p>
+              <TendencyLine current={shownExpense} prev={prevPeriod?.expenses ?? null} invert />
             </div>
 
             {/* net */}
             <div className="border rounded-lg p-4">
               <p className="text-xs uppercase text-slate-500">Net · {periodLabel}</p>
-              <p className={`text-2xl font-semibold mt-1 ${netThisPeriod >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                {fmt(netThisPeriod)}
+              <p className={`text-2xl font-semibold mt-1 ${shownNet == null ? 'text-slate-300' : shownNet >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                {shownNet != null ? fmt(shownNet) : '—'}
               </p>
               {(() => {
                 const prevNet = prevPeriod != null && prevPeriod.incomes != null && prevPeriod.expenses != null
                   ? prevPeriod.incomes - prevPeriod.expenses
                   : null
-                return <TendencyLine current={netThisPeriod} prev={prevNet} />
+                return <TendencyLine current={shownNet} prev={prevNet} />
               })()}
             </div>
 
@@ -1027,7 +1033,7 @@ export default function Dashboard() {
 
       {/* ── Accounts + By type ───────────────────────────────────────────── */}
       {(() => {
-        // Snapshot balances for the selected period (fall back to live if no snap)
+        // Snapshot balances for the selected and previous periods
         const curPeriodId  = periods[selectedPeriodIdx]?.id
         const prevPeriodId = periods[selectedPeriodIdx + 1]?.id
 
@@ -1037,9 +1043,8 @@ export default function Dashboard() {
           if (s.period_id === curPeriodId)  curSnapById[s.account_id]  = s.balance
           if (s.period_id === prevPeriodId) prevSnapById[s.account_id] = s.balance
         }
-        // for the current (open) period always use live balances, never stale snapshots
-        const hasCurSnap = !isCurrent && Object.keys(curSnapById).length > 0
-        const getBalance = (id: string) => hasCurSnap ? (curSnapById[id] ?? null) : (balances[id] ?? 0)
+        // open period: live balances; closed period: saved snapshots only
+        const getBalance = (id: string): number | null => isCurrent ? (balances[id] ?? 0) : (curSnapById[id] ?? null)
 
         const HIDE_DELTA_TYPES = new Set(['checking', 'credit_card'])
 
@@ -1111,16 +1116,17 @@ export default function Dashboard() {
                 typeMap.get(a.type)!.push(a)
               }
               const typeEntries = Array.from(typeMap.entries()).map(([type, accs]) => {
-                const total = accs.reduce((sum, a) => {
-                  const b = getBalance(a.id); return sum + (b ?? 0)
-                }, 0)
+                const hasBalance = accs.some(a => getBalance(a.id) != null)
+                const total = hasBalance
+                  ? accs.reduce((sum, a) => sum + (getBalance(a.id) ?? 0), 0)
+                  : null
                 const hasPrev = accs.some(a => prevSnapById[a.id] != null)
                 const prevTotal = hasPrev
                   ? accs.reduce((sum, a) => sum + (prevSnapById[a.id] ?? getBalance(a.id) ?? 0), 0)
                   : null
                 return { type, accs, total, prevTotal }
               })
-              const maxAbs = Math.max(0, ...typeEntries.map(e => Math.abs(e.total)))
+              const maxAbs = Math.max(0, ...typeEntries.map(e => Math.abs(e.total ?? 0)))
 
               return (
                 <div className="border rounded-lg p-4">
@@ -1130,8 +1136,8 @@ export default function Dashboard() {
                   ) : (
                     <div className="space-y-3">
                       {typeEntries.map(({ type, accs, total, prevTotal }) => {
-                        const balanceColor = total > 0 ? 'text-emerald-600' : total < 0 ? 'text-red-600' : ''
-                        const barColor = total >= 0 ? 'bg-emerald-500' : 'bg-red-500'
+                        const balanceColor = total == null ? 'text-slate-300' : total > 0 ? 'text-emerald-600' : total < 0 ? 'text-red-600' : ''
+                        const barColor = (total ?? 0) >= 0 ? 'bg-emerald-500' : 'bg-red-500'
                         return (
                           <div key={type}>
                             <div className="flex items-start justify-between gap-2">
@@ -1142,14 +1148,14 @@ export default function Dashboard() {
                                 </p>
                               </div>
                               <div className="text-right shrink-0">
-                                <p className={`tabular-nums text-sm font-medium ${balanceColor}`}>{fmt(total)}</p>
+                                <p className={`tabular-nums text-sm font-medium ${balanceColor}`}>{total != null ? fmt(total) : '—'}</p>
                                 <DeltaLine current={total} prev={prevTotal} type={type} />
                               </div>
                             </div>
                             <div className="bg-slate-200 rounded h-1 overflow-hidden mt-2">
                               <div
                                 className={`h-full rounded transition-all duration-300 ${barColor}`}
-                                style={{ width: maxAbs > 0 ? `${(Math.abs(total) / maxAbs) * 100}%` : '0%' }}
+                                style={{ width: maxAbs > 0 ? `${(Math.abs(total ?? 0) / maxAbs) * 100}%` : '0%' }}
                               />
                             </div>
                           </div>
