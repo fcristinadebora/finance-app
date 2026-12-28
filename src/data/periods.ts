@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase'
 import type { Database } from '../types/database.types'
-import { listTransactions } from './transactions'
+import { fetchAllPages, listTransactions } from './transactions'
 import { listCategories } from './categories'
 import { listAccounts } from './accounts'
 import { toISODate, todayISO } from '../lib/dates'
@@ -133,6 +133,24 @@ export function getPeriodBounds(periods: Period[], index: number): PeriodBounds 
   return { start, end, label, isCurrent: index === 0 }
 }
 
+/** Sum every transaction (transfers included) up to and including `to`, per account. */
+async function sumTransactionsByAccount(to: string): Promise<Record<string, number>> {
+  const txs = await fetchAllPages((start, end) =>
+    supabase
+      .from('transactions')
+      .select('account_id, amount')
+      .lte('occurred_on', to)
+      .order('id')
+      .range(start, end),
+  )
+
+  const sums: Record<string, number> = {}
+  for (const t of txs) {
+    if (t.account_id) sums[t.account_id] = (sums[t.account_id] ?? 0) + Number(t.amount)
+  }
+  return sums
+}
+
 /**
  * Recalculate incomes, expenses, savings, total_balance, and per-account
  * balance snapshots for a closed period, then persist everything.
@@ -150,8 +168,8 @@ export function getPeriodBounds(periods: Period[], index: number): PeriodBounds 
  *   +€X on the destination, so both legs must be summed to get the correct
  *   per-account running balance. Across all accounts the legs cancel out, so the
  *   aggregate total_balance is also correct.
- *   The query goes directly through the Supabase client (no row-limit wrapper)
- *   so that no transaction history is silently truncated.
+ *   The history is read page by page (see fetchAllPages), because
+ *   Supabase silently caps each response (1000 rows by default).
  *   Existing snapshots for the period are deleted and replaced with fresh values.
  */
 export async function recalculatePeriodStats(
@@ -165,7 +183,7 @@ export async function recalculatePeriodStats(
 
   // Run all fetches in parallel
   const [periodTxs, accounts, categories, { data: { user } }] = await Promise.all([
-    listTransactions({ from: bounds.start, to: bounds.end, includeTransfers: false, limit: 9999 }),
+    listTransactions({ from: bounds.start, to: bounds.end, includeTransfers: false }),
     listAccounts(),
     listCategories(),
     supabase.auth.getUser(),
@@ -191,7 +209,10 @@ export async function recalculatePeriodStats(
       incomes += t.amount
     }
 
-    if (t.amount < 0) {
+    // Refunds in an expense category reduce the total (same rule as the Dashboard)
+    if (cat?.kind === 'expense') {
+      expenses += -t.amount
+    } else if (!cat && t.amount < 0) {
       expenses += Math.abs(t.amount)
     }
   }
@@ -199,20 +220,8 @@ export async function recalculatePeriodStats(
   const savings = incomes - expenses
 
   // ── per-account balances at period end ────────────────────────────────────
-  // Fetch ALL transactions up to period end (no limit) including transfers.
-  const { data: allTxsToEnd, error: txErr } = await supabase
-    .from('transactions')
-    .select('account_id, amount')
-    .lte('occurred_on', bounds.end)
-
-  if (txErr) throw txErr
-
-  const txSumByAccount: Record<string, number> = {}
-  for (const t of allTxsToEnd ?? []) {
-    if (t.account_id) {
-      txSumByAccount[t.account_id] = (txSumByAccount[t.account_id] ?? 0) + Number(t.amount)
-    }
-  }
+  // ALL transactions up to period end, including transfers.
+  const txSumByAccount = await sumTransactionsByAccount(bounds.end)
 
   // Compute each account's balance at period end
   const accountBalancesAtEnd = accounts.map(a => ({

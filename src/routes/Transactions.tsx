@@ -93,7 +93,7 @@ export default function Transactions() {
 
   const fetchTxs = async (pers: Period[], idx: number) => {
     const bounds = getPeriodBounds(pers, idx)
-    const txs = await listTransactions({ from: bounds.start, to: bounds.end, limit: 9999 })
+    const txs = await listTransactions({ from: bounds.start, to: bounds.end })
     setTransactions(txs)
   }
 
