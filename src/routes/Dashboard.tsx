@@ -584,6 +584,25 @@ function AccountTypeHistoryChart({
     return { labels, datasets }
   }, [periods, snapLookup, accountTypes, typeByAccountId, hiddenTypes, from, to, liveBalances, accounts])
 
+  // Change in balance over the selected range, for the visible account types:
+  // balance at the end of the newest period minus balance just before the oldest one.
+  // null when a needed period has no snapshots.
+  const rangeChange = useMemo(() => {
+    const visibleAccounts = accounts.filter(a => !hiddenTypes.has(a.type))
+    if (!periods.length || visibleAccounts.length === 0) return null
+
+    const closingSnaps = to === 0 ? liveBalances : snapLookup[periods[to].id]
+    // Nothing precedes the oldest period, so it opens with the accounts' starting balances
+    const openingPeriod = periods[from + 1]
+    const openingSnaps = openingPeriod ? snapLookup[openingPeriod.id] : {}
+    if (!closingSnaps || !openingSnaps) return null
+
+    return visibleAccounts.reduce((sum, a) =>
+      sum + (closingSnaps[a.id] ?? a.starting_balance) - (openingSnaps[a.id] ?? a.starting_balance), 0)
+  }, [periods, snapLookup, accounts, hiddenTypes, from, to, liveBalances])
+
+  const fmtRangeDate = (iso: string) => format(new Date(iso + 'T00:00:00'), 'd MMM yyyy')
+
   const options = useMemo(() => ({
     maintainAspectRatio: false,
     plugins: {
@@ -630,6 +649,23 @@ function AccountTypeHistoryChart({
           )
         })}
       </div>
+
+      {hasData && (
+        <div className="flex items-baseline justify-between flex-wrap gap-x-2 gap-y-1 mb-3 text-sm">
+          <span className="text-slate-500">
+            Balance from {fmtRangeDate(getPeriodBounds(periods, from).start)} to {fmtRangeDate(getPeriodBounds(periods, to).end)}
+          </span>
+          {rangeChange == null ? (
+            <span className="text-slate-400">Not available (missing snapshot)</span>
+          ) : (
+            <span className={`font-semibold tabular-nums ${
+              rangeChange >= 0.005 ? 'text-emerald-600' : rangeChange <= -0.005 ? 'text-red-600' : ''
+            }`}>
+              {new Intl.NumberFormat(undefined, { style: 'currency', currency, signDisplay: 'exceptZero' }).format(rangeChange)}
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="h-72">
         {hasData ? (
